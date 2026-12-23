@@ -1,0 +1,14 @@
+# Planification de la sauvegarde (TASKS.md 8.3).
+#
+# Installation sur l'hôte de production :
+#   crontab -e
+#   (coller la ligne ci-dessous, chemin ajusté à l'emplacement réel du dépôt)
+#
+# `bash -lc` : charge un profil de connexion, nécessaire pour que `docker`
+# soit sur le `PATH` du cron, qui n'hérite pas du shell interactif de
+# l'opérateur. La sortie part dans un journal dédié plutôt que dans le courrier
+# système, que personne ne consulte sur un poste isolé — c'est ce journal
+# qu'une supervision doit surveiller.
+
+# Tous les jours à 03 h 00 UTC, heure creuse du poste de commandement.
+0 3 * * * bash -lc 'cd /chemin/vers/sentinel && ./tools/backup/backup.sh' >> /var/log/sentinel-backup.log 2>&1

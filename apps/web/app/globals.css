@@ -1,0 +1,443 @@
+@import 'tailwindcss';
+
+/*
+ * Polices, servies par l'application elle-même.
+ *
+ * Le design impose deux familles — Saira Condensed pour l'interface, IBM Plex
+ * Mono pour tout ce qui est chiffré — et la condensée n'est pas un goût : c'est
+ * ce qui permet la densité de l'écran sans écraser le texte. Les fichiers sont
+ * dans `public/fonts` plutôt que chez Google : le poste de commandement
+ * fonctionne sans Internet, et `next/font/google` va chercher
+ * ses fichiers au moment du build — sur une machine hors ligne, le build
+ * échoue. Deux sous-ensembles seulement, `latin` et `latin-ext` : le français
+ * n'a besoin de rien d'autre, et le cyrillique aurait doublé le poids.
+ *
+ * `font-display: swap` : un poste de veille affiche son texte tout de suite,
+ * quitte à le voir changer de fonte une fraction de seconde.
+ */
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-400-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-400-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-500-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-500-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-600-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-600-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-700-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Saira Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/saira-condensed-700-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-400-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-500-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-500-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-600-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-600-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+/*
+ * Jetons de l'interface (PRD.md §5, design « Dashboard SITAC v2 »).
+ *
+ * Le thème sombre est le **défaut**, pas une variante : les valeurs de `:root`
+ * sont celles d'un poste de veille en salle peu éclairée, et `html.light`
+ * les remplace. C'est l'inverse de l'usage habituel de Tailwind (`dark:` posé
+ * au cas par cas), et c'est délibéré : un composant qui écrit `bg-white
+ * dark:bg-slate-900` porte deux thèmes à la fois, et il suffit d'oublier une
+ * moitié pour qu'un panneau reste blanc au milieu d'une carte noire. Ici un
+ * composant écrit `bg-surface` et n'a **aucun** moyen de connaître le thème.
+ *
+ * `@theme inline` plutôt que `@theme` : la valeur d'un jeton est elle-même une
+ * variable, et il faut que l'utilitaire émette `var(--sentinel-…)` pour que la
+ * cascade de `html.light` l'atteigne. Sans `inline`, Tailwind recopierait la
+ * valeur résolue au moment de la compilation et le thème clair n'aurait aucun
+ * effet.
+ */
+@theme inline {
+  --color-base: var(--sentinel-base);
+  --color-surface: var(--sentinel-surface);
+  --color-elevated: var(--sentinel-elevated);
+  --color-raise: var(--sentinel-raise);
+  --color-head: var(--sentinel-head);
+  --color-input: var(--sentinel-input);
+  --color-line: var(--sentinel-line);
+  --color-line-strong: var(--sentinel-line-strong);
+  --color-divider: var(--sentinel-divider);
+
+  --color-ink: var(--sentinel-ink);
+  --color-khaki: var(--sentinel-khaki);
+  --color-ink-muted: var(--sentinel-ink-muted);
+  --color-ink-faint: var(--sentinel-ink-faint);
+
+  --color-accent: var(--sentinel-accent);
+  --color-accent-ink: var(--sentinel-accent-ink);
+  --color-accent-soft: var(--sentinel-accent-soft);
+  --color-accent-hi: var(--sentinel-accent-hi);
+
+  --color-ok: var(--sentinel-ok);
+  --color-warn: var(--sentinel-warn);
+  --color-warn-soft: var(--sentinel-warn-soft);
+  --color-warn-ink: var(--sentinel-warn-ink);
+  --color-alert: var(--sentinel-alert);
+  --color-alert-soft: var(--sentinel-alert-soft);
+  --color-alert-ink: var(--sentinel-alert-ink);
+  --color-idle: var(--sentinel-idle);
+  --color-info: var(--sentinel-info);
+
+  --font-sans: var(--sentinel-font-sans);
+  --font-mono: var(--sentinel-font-mono);
+
+  --blur-glass: var(--sentinel-glass-blur);
+}
+
+:root {
+  --sentinel-font-sans:
+    'Saira Condensed', ui-sans-serif, system-ui, 'Segoe UI Condensed', 'Roboto Condensed', Arial,
+    sans-serif;
+  --sentinel-font-mono:
+    'IBM Plex Mono', ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', Menlo, monospace;
+
+  /*
+   * Fonds. `--sentinel-base` est la couleur du camouflage, que le motif du
+   * `body` recouvre ; les cartes posées dessus sont volontairement **presque**
+   * opaques (94 %) pour qu'on devine le motif sous elles. C'est ce qui donne sa
+   * profondeur à l'écran, et c'est perdu si l'on remplace par un aplat.
+   */
+  --sentinel-base: #232615;
+  --sentinel-surface: rgba(23, 26, 14, 0.94);
+  --sentinel-elevated: #232818;
+  --sentinel-raise: #2c3120;
+  --sentinel-head: #31371e;
+  --sentinel-input: #15170c;
+
+  --sentinel-line: #4d5430;
+  --sentinel-line-strong: #5d6538;
+  /* Filet de liste : plus discret que la bordure d'une carte. */
+  --sentinel-divider: #272b18;
+
+  --sentinel-ink: #ece7d2;
+  /* Kaki : libellés de section, accents secondaires, icônes d'en-tête. */
+  --sentinel-khaki: #c9bd8a;
+  --sentinel-ink-muted: #a7a184;
+  /*
+   * Relevé à #93906a (contraste 4.74:1 sur `base`, 4.52:1 sur `elevated`) :
+   * la valeur d'origine (#767355) ne passait qu'à 3.2:1, et le jeton sert de
+   * texte réel — indicatif de fraîcheur (`LinkIndicator`), aide de champ
+   * (`TextField`), sévérité BASSE — pas seulement de décor. Reste nettement
+   * en retrait d'`ink-muted` (5.94:1) : la hiérarchie tient, le plancher AA
+   * aussi.
+   */
+  --sentinel-ink-faint: #93906a;
+
+  /*
+   * L'accent d'interface est vert, jamais rouge. PRD.md §5 : « le rouge est
+   * réservé aux alertes, jamais décoratif ». Le vert porte ici deux rôles à la
+   * fois — l'identité et l'état « liaison normale » — ce qui est cohérent :
+   * dans cet écran, ce qui va bien est vert.
+   */
+  --sentinel-accent: #7fb347;
+  --sentinel-accent-hi: #9ccb5e;
+  /*
+   * Assombri à #293a17 (contraste 4.93:1 sur `accent`) : en blanc, le texte du
+   * bouton primaire (`bg-accent text-accent-ink`) ne tenait qu'à 2.49:1 sur ce
+   * vert clair — illisible, sur l'action la plus importante de l'écran. La
+   * teinte reste dérivée du vert de l'accent plutôt qu'un noir générique
+   * (`accent-soft` assombri), à l'image d'`alert-ink` ci-dessous.
+   */
+  --sentinel-accent-ink: #293a17;
+  --sentinel-accent-soft: #3d5722;
+
+  --sentinel-ok: #7fb347;
+  --sentinel-warn: #e0a83c;
+  --sentinel-warn-soft: #3a2c10;
+  /* Texte lisible sur `warn` plein (survol rempli) — ambre clair, encre sombre. */
+  --sentinel-warn-ink: #1a1206;
+  --sentinel-alert: #d9534a;
+  --sentinel-alert-soft: #3a1a14;
+  /* Texte lisible sur fond critique — le rouge pur y devient illisible. */
+  --sentinel-alert-ink: #e08a7c;
+  --sentinel-idle: #767355;
+  /* Bleu : repères fixes (bases, points d'intérêt). Aucun état ne l'emploie. */
+  --sentinel-info: #5a8fc7;
+
+  /* Flou de la couche flottante (légende, bandeau d'état) — voir `.glass`
+     ci-dessous. Les mêmes 16 px dans les deux thèmes : ce n'est pas une
+     teinte, rien à retourner entre jour et nuit. */
+  --sentinel-glass-blur: 16px;
+}
+
+/*
+ * Variante de jour.
+ *
+ * Le design n'en prévoit pas — un poste de veille travaille en salle sombre —
+ * mais l'écran existe et se lit parfois en plein jour, fenêtres ouvertes. Les
+ * teintes sont les mêmes, retournées : sable au lieu d'olive, encre olive
+ * foncée au lieu de crème. Les couleurs d'état sont assombries, faute de quoi
+ * elles tombent sous le contraste AA sur fond clair.
+ */
+:root.light {
+  --sentinel-base: #d9d7c3;
+  --sentinel-surface: rgba(247, 245, 235, 0.96);
+  --sentinel-elevated: #eeecdc;
+  --sentinel-raise: #e2e0cd;
+  --sentinel-head: #d8d6be;
+  --sentinel-input: #fbfaf3;
+
+  --sentinel-line: #b3ae8c;
+  --sentinel-line-strong: #928d69;
+  --sentinel-divider: #ccc8ad;
+
+  --sentinel-ink: #23260f;
+  /* Assombri de #6b6033 : passait à 4.32:1 sur `base`, sous le plancher AA. */
+  --sentinel-khaki: #665c31;
+  --sentinel-ink-muted: #4e4c33;
+  /* Assombri de #6f6c52 (3.67:1) au même titre que la variante sombre ci-dessus. */
+  --sentinel-ink-faint: #5e5b45;
+
+  /* Assombri de #46701d : passait à 4.02:1 sur `base`, sous le plancher AA. */
+  --sentinel-accent: #40661b;
+  --sentinel-accent-hi: #3a5f16;
+  --sentinel-accent-ink: #ffffff;
+  --sentinel-accent-soft: #d7e3c2;
+
+  --sentinel-ok: #40661b;
+  /* Assombri de #8a5c00 : passait à 4.00:1 sur `base`, sous le plancher AA. */
+  --sentinel-warn: #7d5400;
+  --sentinel-warn-soft: #f0e2c0;
+  /* Texte lisible sur `warn` plein — ici le fond est sombre, l'encre est claire. */
+  --sentinel-warn-ink: #f2ede0;
+  --sentinel-alert: #a8291f;
+  --sentinel-alert-soft: #f2d9d5;
+  --sentinel-alert-ink: #8c2018;
+  --sentinel-idle: #6f6c52;
+  --sentinel-info: #235a8f;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+/*
+ * Fond camouflage : une tuile SVG de 420 px répétée, reprise telle quelle du
+ * design. Les taches sont dessinées, pas photographiées — le motif reste net à
+ * toute résolution et pèse deux kilooctets.
+ */
+body {
+  background-color: var(--color-base);
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"><rect width="420" height="420" fill="%23262a17"/><path d="M20 60q40-50 110-30t60 70q-10 60-80 50T20 60z" fill="%23303524"/><path d="M240 20q80-25 130 25t-5 95q-70 30-115-15t-10-105z" fill="%231d2012"/><path d="M60 240q60-30 105 15t5 100q-65 35-115-15t5-100z" fill="%23393c22"/><path d="M270 250q55-35 105 5t15 95q-55 40-110 0t-10-100z" fill="%23262a17"/><path d="M150 130q45-20 75 15t-10 70q-50 20-80-15t15-70z" fill="%23444a2b"/><path d="M330 150q35-15 60 10t0 55q-40 20-65-10t5-55z" fill="%23303524"/><path d="M-30 340q45-25 85 10t5 80q-50 25-90-15t0-75z" fill="%231d2012"/><path d="M170 330q40-18 70 12t-5 62q-45 20-75-12t10-62z" fill="%23303524"/></svg>');
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  /* Densité élevée assumée (PRD.md §5) ; 1366×768 est l'écran minimal. */
+  font-size: 15px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Le motif n'a aucun sens en plein jour : il n'a pas de variante claire. */
+:root.light body {
+  background-image: none;
+}
+
+/*
+ * Anneau de focus visible partout, sans exception.
+ *
+ * PRD.md §5 exige que tout soit atteignable au clavier ; atteignable sans être
+ * visible ne sert à rien. `:focus-visible` laisse la souris tranquille.
+ */
+:focus-visible {
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/*
+ * Ascenseurs discrets : le design en fait des filets kaki de 8 px. Sur un
+ * écran aussi dense, la barre par défaut de Windows mange une colonne de
+ * texte et attire l'œil plus que ce qu'elle défile.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Couche flottante : légende, bandeau d'état — tout ce qui plane au-dessus de
+ * la carte plutôt que d'en faire partie. Le principe est celui du « verre » :
+ * une surface translucide qui prend la couleur de ce qu'elle recouvre, là où
+ * `bg-surface` (94 % opaque, voir plus haut) sert le contenu qu'on lit sous
+ * pression — fiche véhicule, liste d'alertes. Les deux ne sont pas
+ * interchangeables : le verre n'a rien à faire dans une carte de contenu.
+ *
+ * Fond dérivé de `--color-surface` via `color-mix`, pas une teinte séparée :
+ * la couche flottante suit le thème clair/sombre sans rien redéfinir.
+ */
+.glass {
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.3);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.3);
+}
+
+/*
+ * Transparence réduite : quelqu'un qui l'a demandée au système ne devrait pas
+ * se retrouver avec un texte de légende qui se délave sous une tuile de carte
+ * claire. La couche flottante redevient alors aussi opaque que le contenu.
+ */
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--color-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

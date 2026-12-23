@@ -1,0 +1,37 @@
+{
+  "marque-cercle": {
+    "x": 0,
+    "y": 0,
+    "width": 16,
+    "height": 16,
+    "pixelRatio": 1
+  },
+  "marque-croix": {
+    "x": 16,
+    "y": 0,
+    "width": 16,
+    "height": 16,
+    "pixelRatio": 1
+  },
+  "marque-losange": {
+    "x": 32,
+    "y": 0,
+    "width": 16,
+    "height": 16,
+    "pixelRatio": 1
+  },
+  "marque-carre": {
+    "x": 48,
+    "y": 0,
+    "width": 16,
+    "height": 16,
+    "pixelRatio": 1
+  },
+  "marque-triangle": {
+    "x": 64,
+    "y": 0,
+    "width": 16,
+    "height": 16,
+    "pixelRatio": 1
+  }
+}

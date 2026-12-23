@@ -1,0 +1,100 @@
+# Pile de développement SENTINEL.
+# Déploiement on-premise, machine unique.
+#
+# Segmentation réseau (SECURITY.md §4) :
+#   - `hq`        : réseau du poste de commandement — base, api, web, tileserver.
+#   - `terminals` : réseau exposé aux équipements de terrain.
+# Seul `ingest` sera à cheval sur les deux. La base n'est jamais joignable
+# depuis `terminals`.
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    container_name: sentinel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sentinel}
+      POSTGRES_DB: ${POSTGRES_DB:-sentinel}
+      # Aucune valeur par défaut : mieux vaut un démarrage qui échoue qu'une
+      # base de données protégée par un mot de passe deviné.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis — voir .env.example}
+      # Horodatage tout en UTC.
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      # Publié sur la boucle locale uniquement : Prisma migre depuis l'hôte,
+      # personne d'autre n'a à joindre ce port.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - hq
+    healthcheck:
+      # Les services applicatifs attendront `service_healthy`, pas `started` :
+      # une migration lancée trop tôt échoue de façon confuse.
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-sentinel} -d ${POSTGRES_DB:-sentinel}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Fond de carte hors-ligne (TASKS.md 6.2, ARCHITECTURE.md §6).
+  #
+  # Ne sert que trois choses : les tuiles vectorielles (/data/sentinel/…), les
+  # glyphes (/fonts/…) et sa page d'index. Le style, lui, est un fichier de
+  # `apps/web/public/styles` — c'est l'emplacement fixé par ARCHITECTURE.md
+  # §6.4, et il évite d'avoir à redémarrer un conteneur pour changer une
+  # couleur. Aucun style n'étant donc déclaré ici, `serveAllFonts` est requis
+  # dans la configuration : sans lui tileserver-gl ne servirait que les polices
+  # citées par les styles qu'il héberge, c'est-à-dire aucune.
+  #
+  # Les données sont produites par `tools/tiles/build.sh` et `assets.sh` ; sans
+  # elles le conteneur s'arrête au démarrage en nommant le chemin manquant.
+  tileserver:
+    image: maptiler/tileserver-gl:v5.6.0
+    container_name: sentinel-tileserver
+    restart: unless-stopped
+    command:
+      - '--config'
+      - '/config/tileserver.json'
+      - '--port'
+      - '8080'
+    environment:
+      # tileserver-gl construit certaines URL de réponse à partir de l'en-tête
+      # `Host`. Sans liste blanche il accepte n'importe quelle valeur et le
+      # signale au démarrage. Le style n'utilise aucune de ces URL — il porte
+      # ses chemins de tuiles en dur —, mais un avertissement de sécurité
+      # laissé dans les journaux finit par ne plus être lu.
+      TILESERVER_GL_ALLOWED_HOSTS: 'localhost,127.0.0.1,tileserver'
+      TZ: UTC
+    volumes:
+      # Lecture seule : un serveur de fond de carte n'a rien à écrire, et
+      # c'est le seul service que le navigateur interroge en rafale.
+      - ./tools/tiles/data:/data:ro
+      - ./tools/tiles/config/tileserver.json:/config/tileserver.json:ro
+    ports:
+      # Boucle locale uniquement. Le navigateur ne s'y adresse pas
+      # directement : il passe par /tiles sur sa propre origine, ce que
+      # `apps/web/next.config.ts` réachemine ici (SECURITY.md §4, CSP
+      # `default-src 'self'`).
+      - '127.0.0.1:${TILES_PORT:-8080}:8080'
+    networks:
+      - hq
+    healthcheck:
+      # Le port interne reste 8080 quoi qu'il arrive : la sonde de l'image
+      # l'a en dur. Seul le port publié côté hôte est configurable.
+      test: ['CMD-SHELL', 'node /usr/src/app/src/healthcheck.js']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  pgdata:
+    name: sentinel_pgdata
+
+networks:
+  hq:
+    name: sentinel_hq
+  terminals:
+    name: sentinel_terminals

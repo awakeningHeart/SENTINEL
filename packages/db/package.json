@@ -1,0 +1,28 @@
+{
+  "name": "@sentinel/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Schéma Prisma, migrations et seed",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "prisma generate",
+    "seed": "tsx --env-file=../../.env prisma/seed.ts",
+    "postinstall": "prisma generate",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "5.22.0",
+    "@sentinel/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "prisma": "5.22.0"
+  },
+  "prisma": {
+    "seed": "tsx --env-file=../../.env prisma/seed.ts"
+  }
+}

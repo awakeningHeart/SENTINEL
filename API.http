@@ -1,0 +1,643 @@
+# API.http — collection de requêtes SENTINEL (critère de sortie de la phase 3)
+#
+# Couvre **toute** l'API de la phase 3 : session, flotte, historique, zones,
+# messagerie, alertes, administration, et les deux points d'entrée du service
+# d'ingestion. Chaque bloc porte le cas nominal, puis les refus qui comptent —
+# une collection qui ne montrerait que les succès ne dirait rien de ce qui
+# protège le système.
+#
+# S'exécute avec l'extension REST Client de VS Code ou le client HTTP de
+# JetBrains. Les deux comprennent `###` comme séparateur et
+# `{{requête.response.body.champ}}` comme référence à une réponse précédente.
+#
+# ---------------------------------------------------------------------------
+# Préparation
+# ---------------------------------------------------------------------------
+#
+#   pnpm db:up && pnpm db:deploy && pnpm db:seed && pnpm dev
+#
+# Le seed affiche **une seule fois** le mot de passe commun des six comptes de
+# démonstration et écrit les clés de terminal dans un fichier. Reportez les deux
+# ci-dessous. Les comptes partent avec un changement de mot de passe imposé
+# (SECURITY.md §1) : la première connexion doit passer par `/auth/change-password`,
+# sans quoi toutes les routes métier répondront `PASSWORD_CHANGE_REQUIRED`.
+
+@api = http://localhost:4000
+@ingest = http://localhost:4001
+
+@utilisateur = commandant
+@motDePasse = REMPLACER-PAR-LE-MOT-DE-PASSE-DU-SEED
+@nouveauMotDePasse = Harmattan-7712-Sel
+
+# Clé de terminal, telle qu'écrite par le seed (`.seed-device-keys.json`).
+@cleTerminal = REMPLACER-PAR-UNE-CLE-DE-TERMINAL
+
+# Identifiants relevés dans les réponses ci-dessous : `GET /fleet/snapshot` donne
+# un `vehicleId`, `GET /geofences` un identifiant de zone, etc.
+@vehicleId = REMPLACER
+@unitId = REMPLACER
+@geofenceId = REMPLACER
+@messageId = REMPLACER
+@alertId = REMPLACER
+@ruleId = REMPLACER
+
+
+# ===========================================================================
+# 0. Sondes publiques
+# ===========================================================================
+#
+# Ouvertes, et volontairement : la supervision doit pouvoir constater que les
+# services répondent sans détenir de compte. Elles ne divulguent rien — le
+# tableau de bord détaillé est `GET /admin/health`, réservé.
+
+### API vivante
+GET {{api}}/health
+
+### Service d'ingestion vivant
+GET {{ingest}}/health
+
+
+# ===========================================================================
+# 1. Session (TASKS.md 2.1)
+# ===========================================================================
+
+### Connexion — le jeton d'accès revient dans le corps, le rafraîchissement en cookie
+# @name login
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{utilisateur}}",
+  "password": "{{motDePasse}}"
+}
+
+###
+@token = {{login.response.body.accessToken}}
+
+### Identifiants du compte connecté, et portée que le serveur lui reconnaît
+GET {{api}}/auth/me
+Authorization: Bearer {{token}}
+
+### Changement imposé à la première connexion — à jouer une fois, puis reconnexion
+POST {{api}}/auth/change-password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "{{motDePasse}}",
+  "newPassword": "{{nouveauMotDePasse}}"
+}
+
+### Rafraîchissement — rotation du jeton, le cookie suffit
+POST {{api}}/auth/refresh
+
+### Mot de passe erroné — 401, sans jamais dire si le compte existe
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "{{utilisateur}}",
+  "password": "faux-mot-de-passe"
+}
+
+### Sans jeton — 401 sur toute route métier
+GET {{api}}/fleet/snapshot
+
+### Jeton falsifié — 401, code `UNAUTHENTICATED`
+GET {{api}}/fleet/snapshot
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.charge.signature
+
+### Déconnexion — la famille de jetons est révoquée
+POST {{api}}/auth/logout
+
+
+# ===========================================================================
+# 2. Flotte (TASKS.md 3.1)
+# ===========================================================================
+
+### Instantané de la flotte visible — cible : moins de 200 ms sur 200 véhicules
+# Chaque véhicule porte son statut (EN_LIGNE / RETARD / PERDU / PANNE) et l'âge
+# de sa dernière position. Relever un `vehicleId` pour la suite.
+GET {{api}}/fleet/snapshot
+Authorization: Bearer {{token}}
+
+
+# ===========================================================================
+# 3. Historique (TASKS.md 3.2 à 3.4)
+# ===========================================================================
+
+### Trace de la dernière heure — fenêtre par défaut
+GET {{api}}/positions?vehicleId={{vehicleId}}
+Authorization: Bearer {{token}}
+
+### Fenêtre explicite et page réduite — le curseur revient dans `nextCursor`
+GET {{api}}/positions?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z&to=2026-08-31T23:59:59Z&limit=100
+Authorization: Bearer {{token}}
+
+### Page suivante — coller la valeur de `nextCursor`
+GET {{api}}/positions?vehicleId={{vehicleId}}&limit=100&cursor=REMPLACER
+Authorization: Bearer {{token}}
+
+### Trace simplifiée — Douglas-Peucker au-delà de 5 000 points, sinon points exacts
+GET {{api}}/positions?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z&simplify=true
+Authorization: Bearer {{token}}
+
+### Statistiques — distance géodésique, vitesses, arrêts de plus de 10 min sous 3 km/h
+GET {{api}}/positions/stats?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z
+Authorization: Bearer {{token}}
+
+### Export GeoJSON — en flux, un point par position, toutes colonnes conservées
+GET {{api}}/positions/export?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z&format=geojson
+Authorization: Bearer {{token}}
+
+### Export CSV
+GET {{api}}/positions/export?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z&format=csv
+Authorization: Bearer {{token}}
+
+### Export KML — `gx:Track`, la seule construction du format qui porte le temps
+GET {{api}}/positions/export?vehicleId={{vehicleId}}&from=2026-08-01T00:00:00Z&format=kml
+Authorization: Bearer {{token}}
+
+### Véhicule absent — 422, le paramètre est obligatoire
+GET {{api}}/positions
+Authorization: Bearer {{token}}
+
+### Fenêtre inversée — 422
+GET {{api}}/positions?vehicleId={{vehicleId}}&from=2026-08-12T10:00:00Z&to=2026-08-12T09:00:00Z
+Authorization: Bearer {{token}}
+
+### Format inconnu — 422
+GET {{api}}/positions/export?vehicleId={{vehicleId}}&format=xlsx
+Authorization: Bearer {{token}}
+
+### Véhicule d'une autre unité — 404, jamais 403 : un « interdit » confirmerait
+### l'existence de l'identifiant essayé.
+GET {{api}}/positions?vehicleId=00000000-0000-4000-8000-000000000000
+Authorization: Bearer {{token}}
+
+
+# ===========================================================================
+# 4. Zones de géorepérage (TASKS.md 3.5)
+# ===========================================================================
+
+### Zones visibles — celles de la portée, plus les zones sans unité
+GET {{api}}/geofences
+Authorization: Bearer {{token}}
+
+### Filtres : type et zones désactivées
+GET {{api}}/geofences?kind=INTERDITE&includeInactive=true
+Authorization: Bearer {{token}}
+
+### Une zone par identifiant
+GET {{api}}/geofences/{{geofenceId}}
+Authorization: Bearer {{token}}
+
+### Création par polygone — l'anneau doit être fermé (RFC 7946)
+# @name creerZone
+POST {{api}}/geofences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Zone d'entraînement — est",
+  "kind": "SURVEILLANCE",
+  "shape": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [2.15, 13.45],
+        [2.25, 13.45],
+        [2.25, 13.55],
+        [2.15, 13.55],
+        [2.15, 13.45]
+      ]
+    ]
+  }
+}
+
+### Création par cercle — converti en polygone à l'écriture, rayon en mètres
+POST {{api}}/geofences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Poste de contrôle sud",
+  "kind": "POINT_DE_CONTROLE",
+  "shape": { "type": "Circle", "center": [2.11, 13.48], "radiusM": 1500 }
+}
+
+### Modification — seuls les champs présents sont touchés
+PATCH {{api}}/geofences/{{geofenceId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Zone d'entraînement — est (révisée)",
+  "isActive": false
+}
+
+### Suppression — le nom et le type partent au journal d'audit
+DELETE {{api}}/geofences/{{geofenceId}}
+Authorization: Bearer {{token}}
+
+### Polygone auto-intersecté — 422, avec le motif rendu par PostGIS
+POST {{api}}/geofences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Nœud papillon",
+  "kind": "INTERDITE",
+  "shape": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [2.0, 13.4],
+        [2.2, 13.6],
+        [2.2, 13.4],
+        [2.0, 13.6],
+        [2.0, 13.4]
+      ]
+    ]
+  }
+}
+
+### Anneau non fermé — 422, refusé avant même d'atteindre la base
+POST {{api}}/geofences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Anneau ouvert",
+  "kind": "AUTORISEE",
+  "shape": {
+    "type": "Polygon",
+    "coordinates": [[[2.0, 13.4], [2.2, 13.4], [2.2, 13.6], [2.0, 13.6]]]
+  }
+}
+
+
+# ===========================================================================
+# 5. Messagerie tactique (TASKS.md 3.6)
+# ===========================================================================
+
+### Fil visible — messages des véhicules de la portée et diffusions reçues
+GET {{api}}/messages
+Authorization: Bearer {{token}}
+
+### Fil d'un véhicule, filtré par état
+GET {{api}}/messages?vehicleId={{vehicleId}}&status=ENVOYE&limit=20
+Authorization: Bearer {{token}}
+
+### Page suivante — curseur temporel, le fil descend dans le temps
+GET {{api}}/messages?limit=20&before=2026-08-12T09:00:00Z
+Authorization: Bearer {{token}}
+
+### Un message par identifiant
+GET {{api}}/messages/{{messageId}}
+Authorization: Bearer {{token}}
+
+### Message codé à un véhicule — la priorité découle du code, pas de l'expéditeur
+# @name envoyerMessage
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "MISSION_RECUE",
+  "target": { "kind": "vehicle", "vehicleId": "{{vehicleId}}" }
+}
+
+### Message libre — seul `LIBRE` porte du texte, 200 caractères au plus
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "LIBRE",
+  "body": "Point de regroupement décalé à 14h00.",
+  "target": { "kind": "vehicle", "vehicleId": "{{vehicleId}}" }
+}
+
+### Diffusion à une unité — droit `broadcast`, réservé à ADMIN et COMMANDANT
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "OBSERVATION",
+  "target": { "kind": "unit", "unitId": "{{unitId}}" }
+}
+
+### Diffusion générale — à toute la branche de l'expéditeur, journalisée
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "RAS",
+  "target": { "kind": "all" }
+}
+
+### Accusé — transitions strictement croissantes : ENVOYE → RECU → LU → TRAITE
+PATCH {{api}}/messages/{{messageId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "LU" }
+
+### Retour en arrière — 422, un accusé ne se reprend pas
+PATCH {{api}}/messages/{{messageId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "ENVOYE" }
+
+### `LIBRE` sans texte — 422
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "LIBRE",
+  "target": { "kind": "vehicle", "vehicleId": "{{vehicleId}}" }
+}
+
+### Code accompagné de texte — 422 : un message à deux lectures n'en est pas un
+POST {{api}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "RENFORT",
+  "body": "et vite",
+  "target": { "kind": "vehicle", "vehicleId": "{{vehicleId}}" }
+}
+
+
+# ===========================================================================
+# 6. Alertes et règles (TASKS.md 3.7)
+# ===========================================================================
+#
+# Aucune alerte n'existe avant la phase 5, qui livre le moteur. Les routes de
+# lecture répondent donc une liste vide sur une base fraîchement seedée ; le
+# CRUD des règles, lui, est pleinement utilisable.
+
+### Alertes visibles — les plus récentes d'abord
+GET {{api}}/alerts
+Authorization: Bearer {{token}}
+
+### Filtres : état, sévérité, type
+GET {{api}}/alerts?status=ACTIVE&severity=URGENTE&type=PERTE_COMM
+Authorization: Bearer {{token}}
+
+### Une alerte par identifiant
+GET {{api}}/alerts/{{alertId}}
+Authorization: Bearer {{token}}
+
+### Acquittement — « vue et prise en compte », droit de l'opérateur
+POST {{api}}/alerts/{{alertId}}/ack
+Authorization: Bearer {{token}}
+
+### Clôture — commentaire obligatoire, droit du commandant
+POST {{api}}/alerts/{{alertId}}/resolve
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "resolution": "Liaison rétablie, véhicule en base." }
+
+### Clôture sans commentaire — 422 : une alerte close sans motif est effacée
+POST {{api}}/alerts/{{alertId}}/resolve
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{}
+
+### Règles visibles — globales, plus celles de la portée
+GET {{api}}/alert-rules
+Authorization: Bearer {{token}}
+
+### Règles d'un type
+GET {{api}}/alert-rules?type=PERTE_COMM
+Authorization: Bearer {{token}}
+
+### Création — réservée à l'administrateur, paramètres validés par type
+# @name creerRegle
+POST {{api}}/alert-rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "PERTE_COMM",
+  "params": { "minutes": 20 }
+}
+
+### Règle par unité, avec hystérésis de zone
+POST {{api}}/alert-rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "SORTIE_DE_ZONE",
+  "scopeUnitId": "{{unitId}}",
+  "params": { "hysteresisM": 200, "confirmations": 2 }
+}
+
+### Modification — le type ne change pas, les paramètres sont revalidés contre lui
+PATCH {{api}}/alert-rules/{{ruleId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "params": { "minutes": 30 },
+  "isEnabled": true
+}
+
+### Suppression
+DELETE {{api}}/alert-rules/{{ruleId}}
+Authorization: Bearer {{token}}
+
+### Paramètres étrangers au type — 422 : sans ce contrôle, la règle ne se
+### déclencherait jamais et rien ne le signalerait.
+POST {{api}}/alert-rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "BATTERIE_FAIBLE",
+  "params": { "minutes": 30 }
+}
+
+### Portée double — 422 : un véhicule appartient déjà à une unité
+POST {{api}}/alert-rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "IMMOBILISATION",
+  "params": { "minutes": 30 },
+  "scopeUnitId": "{{unitId}}",
+  "scopeVehicleId": "{{vehicleId}}"
+}
+
+
+# ===========================================================================
+# 7. Administration (TASKS.md 2.6 et 3.8)
+# ===========================================================================
+#
+# Se connecter en `admin` pour cette section : le journal d'audit est réservé à
+# ce rôle, et sa consultation est elle-même journalisée.
+
+### Journal d'audit — pagination par curseur descendant
+GET {{api}}/admin/audit?limit=50
+Authorization: Bearer {{token}}
+
+### Filtres : action, auteur, fenêtre
+GET {{api}}/admin/audit?action=EXPORT_HISTORY&from=2026-08-01T00:00:00Z&limit=20
+Authorization: Bearer {{token}}
+
+### Page suivante — coller la valeur de `nextCursor`
+GET {{api}}/admin/audit?limit=50&before=REMPLACER
+Authorization: Bearer {{token}}
+
+### Action inconnue — 422, la liste des actions est fermée
+GET {{api}}/admin/audit?action=CE_QUE_JE_VEUX
+Authorization: Bearer {{token}}
+
+### Tableau de bord santé — terminaux, débit d'ingestion, taille, rebuts
+GET {{api}}/admin/health
+Authorization: Bearer {{token}}
+
+
+# ===========================================================================
+# 8. Ingestion (TASKS.md 1.6 et 3.6)
+# ===========================================================================
+#
+# Port distinct (4001), authentification distincte : une clé de terminal, jamais
+# un JWT. Le service ne connaît aucun compte utilisateur (ARCHITECTURE.md §1).
+#
+# Adapter `deviceTime` à l'heure courante : une trame de plus de 48 h est
+# refusée, une trame de plus de 5 min dans le futur aussi.
+
+### Trame unique — 202, le lot est enregistré
+POST {{ingest}}/ingest/positions
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "deviceTime": "2026-08-13T09:00:00Z",
+  "lat": 13.512,
+  "lon": 2.113,
+  "speedKmh": 48.5,
+  "headingDeg": 275,
+  "hdop": 0.9,
+  "batteryPct": 82,
+  "ignition": true,
+  "seq": 1041
+}
+
+### Lot différé, hors ordre — le scénario `rafale-differee` du simulateur
+POST {{ingest}}/ingest/positions
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+[
+  { "deviceTime": "2026-08-13T08:40:00Z", "lat": 13.508, "lon": 2.104, "speedKmh": 51 },
+  { "deviceTime": "2026-08-13T08:20:00Z", "lat": 13.503, "lon": 2.098, "speedKmh": 47 },
+  { "deviceTime": "2026-08-13T08:30:00Z", "lat": 13.505, "lon": 2.101, "speedKmh": 49 }
+]
+
+### Rejeu de la première trame — `duplicates: 1`, aucun doublon en base
+POST {{ingest}}/ingest/positions
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "deviceTime": "2026-08-13T09:00:00Z",
+  "lat": 13.512,
+  "lon": 2.113,
+  "speedKmh": 48.5
+}
+
+### Trame aberrante — rangée en `dead_letter` avec son motif, jamais perdue
+POST {{ingest}}/ingest/positions
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "deviceTime": "2026-08-13T09:01:00Z",
+  "lat": 95.0,
+  "lon": 2.113
+}
+
+### Clé inconnue — 401, sans indiquer si le terminal existe
+POST {{ingest}}/ingest/positions
+X-Device-Key: clé-inventée-de-bout-en-bout
+Content-Type: application/json
+
+{ "deviceTime": "2026-08-13T09:02:00Z", "lat": 13.51, "lon": 2.11 }
+
+### Message d'un équipage — porte toujours sa position d'émission
+POST {{ingest}}/ingest/messages
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "code": "RENFORT",
+  "deviceTime": "2026-08-13T09:05:00Z",
+  "lat": 13.512,
+  "lon": 2.113
+}
+
+### Message libre du terminal
+POST {{ingest}}/ingest/messages
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "code": "LIBRE",
+  "body": "Pont coupé au sud, itinéraire détourné par l'est.",
+  "deviceTime": "2026-08-13T09:06:00Z",
+  "lat": 13.512,
+  "lon": 2.113
+}
+
+### Rejeu du même message — `duplicates: 1`, l'équipage ne demande pas deux fois
+POST {{ingest}}/ingest/messages
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{
+  "code": "RENFORT",
+  "deviceTime": "2026-08-13T09:05:00Z",
+  "lat": 13.512,
+  "lon": 2.113
+}
+
+### Message sans position — refusé et rangé en rebut : une demande de renfort
+### sans position n'indique pas où envoyer le renfort.
+POST {{ingest}}/ingest/messages
+X-Device-Key: {{cleTerminal}}
+Content-Type: application/json
+
+{ "code": "RENFORT", "deviceTime": "2026-08-13T09:07:00Z" }
+
+### ---------------------------------------------------------------------------
+### Temps réel (phase 4)
+### ---------------------------------------------------------------------------
+###
+### Le flux Socket.IO ne s'éprouve pas en HTTP : il n'y a rien à envoyer ici
+### qu'un client REST saurait lire. Ce qui le couvre :
+###
+###   - `apps/api/tests/realtime-server.test.ts` — handshake, rooms,
+###     cloisonnement, présence et rattrapage, sur de vrais sockets ;
+###   - `apps/api/tests/realtime.db.test.ts` — de l'écriture d'une position à sa
+###     publication sur `position_new`, contre un vrai PostgreSQL ;
+###   - `pnpm loadtest` — 20 postes, 200 véhicules, latence mesurée (TASKS.md 4.6).
+###
+### Le point d'entrée est le même port que l'API (4000) ; le jeton d'accès
+### voyage dans `auth: { token }` au handshake, jamais dans l'URL.
+###
+### La requête ci-dessous est le seul contrôle utile en HTTP : la négociation
+### Socket.IO répond sans jeton, mais la connexion, elle, sera refusée.
+GET {{api}}/socket.io/?EIO=4&transport=polling

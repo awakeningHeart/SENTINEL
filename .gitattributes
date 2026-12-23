@@ -1,0 +1,14 @@
+# Normalisation des fins de ligne : LF dans le dépôt, quelle que soit la plateforme.
+* text=auto eol=lf
+
+# Scripts exécutés dans des conteneurs Linux — jamais de CRLF.
+*.sh text eol=lf
+*.bash text eol=lf
+Dockerfile text eol=lf
+
+# Binaires
+*.png binary
+*.jpg binary
+*.mbtiles binary
+*.pmtiles binary
+*.osm.pbf binary

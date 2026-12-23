@@ -1,0 +1,18 @@
+{
+  "name": "@sentinel/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tests de bout en bout (Playwright) — TASKS.md 8.5",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sentinel/db": "workspace:*",
+    "@sentinel/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1"
+  }
+}

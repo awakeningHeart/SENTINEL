@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "tests", "prisma", "vitest.config.ts"],
+  // Client Prisma généré : ni relu, ni typé par nous, ni versionné.
+  "exclude": ["src/generated"]
+}

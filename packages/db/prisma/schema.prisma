@@ -1,0 +1,683 @@
+// Schéma Prisma — SENTINEL
+//
+// Modèle de données de référence : ARCHITECTURE.md §3.
+//
+// Trois conventions traversent ce fichier :
+//
+// 1. `@@map` / `@map` en snake_case. Une grande partie des requêtes géo est
+// écrite en SQL brut ; un schéma moitié PascalCase moitié
+//    snake_case rendrait ce SQL illisible et fragile.
+// 2. `@db.Timestamptz(6)` partout. Prisma choisit `timestamp(3)` sans fuseau
+//    par défaut, ce qui n'est pas permis ici : tout est en UTC, typé.
+// 3. `@db.Uuid` sur les identifiants. Les tables créées en SQL brut
+//    (`positions`) portent des colonnes `uuid` ; les types doivent coïncider
+//    pour que les jointures n'imposent aucune conversion.
+//
+// Les colonnes géographiques sont déclarées en `Unsupported(...)` : Prisma ne
+// sait pas typer PostGIS, mais les déclarer ici garde la colonne sous contrôle
+// des migrations. Conséquence assumée : un enregistrement portant une colonne
+// géographique obligatoire ne peut pas être créé par le client Prisma — ces
+// écritures passent par du SQL brut (`ST_GeomFromGeoJSON`).
+
+generator client {
+  provider        = "prisma-client-js"
+  // Sortie explicite dans le paquet plutôt que dans node_modules : le client
+  // reste résolvable de la même façon depuis chaque workspace pnpm.
+  output          = "../src/generated/client"
+  previewFeatures = ["postgresqlExtensions"]
+  // `native` pour le développement (Windows, macOS…) ; `linux-musl-openssl-3.0.x`
+  // pour les images `node:22-alpine` (TASKS.md 8.6) — Alpine est musl, pas
+  // glibc, et son OpenSSL est en version 3, pas 1.1 : sans ce second moteur,
+  // Prisma en télécharge un pour la mauvaise bibliothèque et l'API échoue au
+  // démarrage (« Error loading shared library libssl.so.1.1 »), constaté à
+  // l'exécution du conteneur, pas à la construction de l'image.
+  binaryTargets   = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+
+  // Déclarer l'extension ici fait émettre le `CREATE EXTENSION` par la
+  // migration : le schéma reste reproductible sur une base vierge, sans
+  // dépendre de l'image Docker utilisée (TASKS.md 0.4).
+  extensions = [postgis]
+}
+
+// ---------------------------------------------------------------------------
+// Organisation
+// ---------------------------------------------------------------------------
+
+/// Unité opérationnelle, arborescente. La visibilité d'un utilisateur se
+/// limite à son unité et à ses sous-unités (PRD.md §1) ; le parcours récursif
+/// de cet arbre est la base de tout filtrage de données.
+model Unit {
+  id       String  @id @default(uuid()) @db.Uuid
+  code     String  @unique
+  name     String
+  parentId String? @map("parent_id") @db.Uuid
+
+  // `Restrict` : supprimer une unité qui porte des sous-unités effacerait une
+  // branche entière de la hiérarchie de visibilité, en silence.
+  parent   Unit?  @relation("UnitTree", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  children Unit[] @relation("UnitTree")
+
+  users            User[]
+  vehicles         Vehicle[]
+  geofences        Geofence[]
+  alertRules       AlertRule[]
+  annotations      Annotation[]
+  messagesReceived Message[]    @relation("MessageTargetUnit")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([parentId])
+  @@map("units")
+}
+
+/// Compte humain de la console de commandement.
+///
+/// Le verrouillage (SECURITY.md §1 : 5 échecs → 15 min) est porté par deux
+/// colonnes de cette table plutôt que dérivé d'`audit_log`. La dérivation
+/// était tentante — le journal enregistre déjà chaque `LOGIN_FAILED` — mais
+/// elle coûte un balayage à chaque tentative de connexion, et surtout elle
+/// rend le déverrouillage impossible : on n'efface pas une ligne d'un journal
+/// append-only. Un administrateur doit pouvoir rouvrir un compte bloqué par
+/// erreur. Le journal reste la trace, ces colonnes sont l'état.
+model User {
+  id           String  @id @default(uuid()) @db.Uuid
+  username     String  @unique
+  /// argon2id (SECURITY.md §1). Jamais consulté hors du module `auth`.
+  passwordHash String  @map("password_hash")
+  fullName     String  @map("full_name")
+  role         Role
+  unitId       String  @map("unit_id") @db.Uuid
+  unit         Unit    @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  isActive     Boolean @default(true) @map("is_active")
+
+  /// SECURITY.md §1 : changement obligatoire à la première connexion. Vrai par
+  /// défaut, y compris pour les comptes créés par le seed.
+  mustChangePassword Boolean @default(true) @map("must_change_password")
+
+  /// Remis à zéro à chaque connexion réussie et à chaque déverrouillage.
+  /// Incrémenté par un `UPDATE ... + 1` atomique : deux tentatives simultanées
+  /// ne doivent pas se recouvrir et offrir un essai gratuit.
+  failedLoginCount Int @default(0) @map("failed_login_count")
+
+  /// Instant jusqu'auquel le compte refuse toute connexion. Nul si ouvert.
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(6)
+
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  refreshTokens      RefreshToken[]
+  geofencesCreated   Geofence[]     @relation("GeofenceAuthor")
+  alertsAcknowledged Alert[]        @relation("AlertAck")
+  messagesSent       Message[]      @relation("MessageSender")
+  annotations        Annotation[]   @relation("AnnotationAuthor")
+
+  @@index([unitId])
+  @@map("users")
+}
+
+/// Jeton de rafraîchissement émis à une session (SECURITY.md §1).
+///
+/// Le jeton lui-même n'est pas stocké : c'est un JWT signé, dont la
+/// possession se prouve par la signature. Cette table ne porte que ce que la
+/// signature ne peut pas dire — si le jeton a déjà servi, et si sa famille a
+/// été révoquée.
+///
+/// **Rotation.** Chaque usage consomme le jeton présenté (`usedAt`) et en émet
+/// un nouveau dans la même famille. Une session de sept jours est donc une
+/// chaîne de jetons de courte vie effective, pas un secret unique qui traîne
+/// une semaine.
+///
+/// **Détection de réutilisation.** Un jeton déjà consommé qui se représente ne
+/// peut signifier qu'une chose : deux détenteurs pour un même secret, donc un
+/// vol. On ne sait pas lequel des deux est légitime — on révoque la famille
+/// entière (`revokedAt` sur toutes ses lignes) et les deux se reconnectent.
+///
+/// Les lignes expirées sont purgées par le job de rétention (TASKS.md 8.4) :
+/// une famille révoquée doit rester consultable le temps de comprendre ce qui
+/// s'est passé.
+model RefreshToken {
+  /// Identifiant du jeton — la revendication `jti` qu'il porte.
+  id String @id @db.Uuid
+
+  /// Famille issue d'une même connexion. Conservée par la rotation, révoquée
+  /// d'un bloc à la première réutilisation détectée.
+  familyId String @map("family_id") @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  /// `Cascade` : supprimer un compte doit fermer ses sessions, pas échouer.
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  /// Instant de consommation par la rotation. Non nul ⇒ tout nouvel usage est
+  /// un rejeu.
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@index([familyId])
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// PRD.md §1. `TERMINAL` est un compte machine : il n'ouvre pas de session sur
+/// la console, les terminaux s'authentifient par `X-Device-Key`
+/// (ARCHITECTURE.md §2). Il figure dans la matrice de permissions pour que
+/// celle-ci soit exhaustive, pas pour donner un accès à l'interface.
+enum Role {
+  ADMIN
+  COMMANDANT
+  OPERATEUR
+  ANALYSTE
+  TERMINAL
+
+  @@map("role")
+}
+
+// ---------------------------------------------------------------------------
+// Flotte
+// ---------------------------------------------------------------------------
+
+model Vehicle {
+  id          String      @id @default(uuid()) @db.Uuid
+  /// Indicatif radio, unique sur toute la flotte.
+  callSign    String      @unique @map("call_sign")
+  type        VehicleType
+  unitId      String      @map("unit_id") @db.Uuid
+  unit        Unit        @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// Seuil de la règle `EXCES_VITESSE` (PRD.md §2 F5).
+  maxSpeedKmh Int         @default(90) @map("max_speed_kmh")
+  isActive    Boolean     @default(true) @map("is_active")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  assignments  DeviceAssignment[]
+  alerts       Alert[]
+  alertRules   AlertRule[]
+  messages     Message[]
+  lastPosition VehicleLastPosition?
+  dailyStats   VehicleDailyStat[]
+
+  @@index([unitId])
+  @@map("vehicles")
+}
+
+enum VehicleType {
+  LEGER
+  CAMION
+  CITERNE
+  AMBULANCE
+  PC_MOBILE
+  AUTRE
+
+  @@map("vehicle_type")
+}
+
+/// Terminal embarqué (GPS + modem). Le couple `keyPrefix` / `keyHash`
+/// implémente SECURITY.md §2 : le jeton complet n'est affiché qu'une fois, le
+/// préfixe sert à retrouver la ligne, le hash argon2id à vérifier la clé.
+model Device {
+  id        String  @id @default(uuid()) @db.Uuid
+  serial    String  @unique
+  keyHash   String  @map("key_hash")
+  /// 8 caractères en clair. Unique : l'ingestion identifie le terminal par ce
+  /// préfixe avant de vérifier le hash, une collision rendrait la recherche
+  /// ambiguë. Une rotation qui collisionne échoue et est rejouée.
+  keyPrefix String  @unique @map("key_prefix")
+  model     String?
+  isRevoked Boolean @default(false) @map("is_revoked")
+
+  /// État dénormalisé, mis à jour à l'ingestion : sert le tableau de bord
+  /// santé (PRD.md §2 F7) sans balayer la table des positions.
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  batteryPct Int?      @map("battery_pct") @db.SmallInt
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  assignments DeviceAssignment[]
+
+  @@map("devices")
+}
+
+/// Historique des affectations terminal ↔ véhicule (PRD.md §2 F7). Une
+/// affectation en cours a `endedAt = null`.
+///
+/// Invariant « au plus une affectation ouverte par terminal » : tenu par le
+/// module d'administration. Une contrainte partielle
+/// (`UNIQUE ... WHERE ended_at IS NULL`) l'exprimerait mieux, mais Prisma ne
+/// sait pas la décrire et la poser en SQL brut la ferait supprimer par la
+/// migration suivante.
+model DeviceAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  deviceId  String    @map("device_id") @db.Uuid
+  vehicleId String    @map("vehicle_id") @db.Uuid
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([deviceId, startedAt])
+  @@index([vehicleId, startedAt])
+  @@map("device_assignments")
+}
+
+// ---------------------------------------------------------------------------
+// Positions
+// ---------------------------------------------------------------------------
+
+/// Position reçue d'un terminal. Table la plus volumineuse du système :
+/// partitionnée par mois sur `deviceTime`, créée en SQL brut
+/// (`20260810093557_positions_partitionnees`).
+///
+/// Ce modèle décrit la table **parente** uniquement. Il n'existe pas pour que
+/// Prisma la crée — le partitionnement, les contraintes de plausibilité et la
+/// colonne PostGIS sont hors de sa portée — mais pour qu'il la reconnaisse :
+/// une table absente du schéma est traitée comme une dérive, et la migration
+/// suivante émettrait un `DROP TABLE positions`. Les partitions mensuelles
+/// sont donc placées dans le schéma `partitions`, hors de sa vue.
+///
+/// Les lectures géographiques passent par du SQL brut (`ST_DWithin`,
+/// `ST_SimplifyPreserveTopology`, `ST_Length`), comme l'écriture : `geom` est
+/// obligatoire, le client généré ne sait pas la renseigner.
+model Position {
+  /// Curseur de lecture stable. La clé primaire reste
+  /// `(deviceId, deviceTime)` : PostgreSQL impose que la clé de
+  /// partitionnement figure dans toute contrainte unique.
+  id BigInt @default(autoincrement())
+
+  /// Aucune relation déclarée vers `Device` ni `Vehicle` : une clé étrangère
+  /// vérifierait chaque trame sur le chemin d'écriture le plus chaud du
+  /// système, alors que l'ingestion a déjà authentifié le terminal.
+  deviceId  String  @map("device_id") @db.Uuid
+  vehicleId String? @map("vehicle_id") @db.Uuid
+
+  /// `deviceTime` fait foi et porte le partitionnement ; `serverTime` date la
+ /// réception et mesure le retard de la liaison.
+  deviceTime DateTime @map("device_time") @db.Timestamptz(6)
+  serverTime DateTime @default(now()) @map("server_time") @db.Timestamptz(6)
+
+  geom Unsupported("geography(Point, 4326)")
+
+  speedKmh   Float?   @map("speed_kmh") @db.Real
+  headingDeg Int?     @map("heading_deg") @db.SmallInt
+  hdop       Float?   @db.Real
+  batteryPct Int?     @map("battery_pct") @db.SmallInt
+  ignition   Boolean?
+  seq        Int?
+
+ /// Idempotence de l'ingestion : une trame rejouée entre en
+  /// conflit sur cette clé et `ON CONFLICT DO NOTHING` l'ignore.
+  @@id([deviceId, deviceTime])
+  @@index([vehicleId, deviceTime(sort: Desc)])
+  @@index([geom], type: Gist)
+  @@map("positions")
+}
+
+/// Dernière position connue de chaque véhicule : environ 200 lignes, une par
+/// véhicule (ARCHITECTURE.md §7).
+///
+/// Table dérivée, entièrement reconstructible depuis `positions`. Elle existe
+/// pour que `GET /fleet/snapshot` (TASKS.md 3.1, < 200 ms) soit un `SELECT` sur
+/// 200 lignes et non un `DISTINCT ON` sur des millions.
+///
+/// Tenue à jour par le trigger `positions_refresh_last_position`, et non par le
+/// service d'ingestion : l'invariant vaut alors pour tout chemin d'écriture —
+/// ingestion, seed, simulateur, correction en SQL brut — et un lot de trames
+/// différées reste une seule requête. Le trigger porte la garde qui compte :
+/// une trame arrivée en retard ne remplace jamais une position plus récente.
+model VehicleLastPosition {
+  /// Une ligne par véhicule : la clé primaire est le véhicule lui-même.
+  vehicleId String  @id @map("vehicle_id") @db.Uuid
+  /// `Cascade` : cette table est un cache. Retirer un véhicule de la flotte
+  /// doit emporter sa dernière position, pas bloquer la suppression.
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Terminal qui a émis cette position — il change au fil des affectations.
+  deviceId String @map("device_id") @db.Uuid
+
+  /// Recopiés de la position : `deviceTime` arbitre les mises à jour,
+  /// `serverTime` donne la fraîcheur affichée au poste de commandement
+  /// (« dernière mise à jour il y a X », PRD.md §2 F2).
+  deviceTime DateTime @map("device_time") @db.Timestamptz(6)
+  serverTime DateTime @map("server_time") @db.Timestamptz(6)
+
+  geom Unsupported("geography(Point, 4326)")
+
+  /// De quoi dessiner le marqueur et remplir la fiche véhicule sans requête
+  /// supplémentaire : cap, vitesse, batterie, contact.
+  speedKmh   Float?   @map("speed_kmh") @db.Real
+  headingDeg Int?     @map("heading_deg") @db.SmallInt
+  batteryPct Int?     @map("battery_pct") @db.SmallInt
+  ignition   Boolean?
+
+  @@index([geom], type: Gist)
+  @@map("vehicle_last_position")
+}
+
+/// Agrégat quotidien par véhicule (TASKS.md 8.4, ARCHITECTURE.md §7 : «
+/// agrégats quotidiens... calculés la nuit »), calculé **avant** que la purge
+/// de rétention n'efface les positions détaillées dont il est issu — au-delà
+/// de 180 jours (configurable), c'est tout ce qui reste d'une journée
+/// (SECURITY.md §5 : « positions purgées après 180 jours, agrégats
+/// conservés »).
+///
+/// N'est jamais elle-même purgée par ce job : un agrégat pèse une ligne par
+/// véhicule et par jour, pas des dizaines de trames par minute — la raison
+/// d'être de la purge (le volume de `positions`) ne s'applique pas ici.
+model VehicleDailyStat {
+  vehicleId String  @map("vehicle_id") @db.Uuid
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+ /// Jour calendaire en UTC, sans heure : l'agrégat porte sur
+  /// `[date 00:00 UTC, date+1 00:00 UTC)`.
+  date DateTime @db.Date
+
+  distanceM       Float  @map("distance_m")
+  /// Cumul des intervalles entre deux positions consécutives où la vitesse
+  /// dépasse `STOP_MAX_SPEED_KMH` (`@sentinel/shared`) — le même seuil que la
+  /// détection d'arrêt de l'historique (PRD.md §2 F3), pour qu'« en
+  /// mouvement » veuille dire la même chose aux deux endroits.
+  movingDurationS Int    @map("moving_duration_s")
+  avgSpeedKmh     Float? @map("avg_speed_kmh")
+  maxSpeedKmh     Float? @map("max_speed_kmh")
+  /// Nombre de positions ayant contribué à la ligne — sans lui, un jour à
+  /// zéro trame et un jour à mille se liraient de façon identique.
+  pointCount      Int    @map("point_count")
+
+  computedAt DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  @@id([vehicleId, date])
+  @@map("vehicle_daily_stats")
+}
+
+// ---------------------------------------------------------------------------
+// Zones et alertes
+// ---------------------------------------------------------------------------
+
+/// Zone de géorepérage. Les cercles dessinés dans l'interface sont convertis
+/// en polygones à l'enregistrement : une seule forme à stocker, à indexer et
+/// à tester (PRD.md §2 F5).
+model Geofence {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String
+  kind   GeofenceKind
+  unitId String?      @map("unit_id") @db.Uuid
+  unit   Unit?        @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Écrite en SQL brut depuis le GeoJSON validé, après `ST_IsValid`
+  /// (TASKS.md 3.5).
+  geom Unsupported("geography(Polygon, 4326)")
+
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String   @map("created_by") @db.Uuid
+  createdBy   User     @relation("GeofenceAuthor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([unitId, isActive])
+  @@index([geom], type: Gist)
+  @@map("geofences")
+}
+
+enum GeofenceKind {
+  AUTORISEE
+  INTERDITE
+  SURVEILLANCE
+  POINT_DE_CONTROLE
+
+  @@map("geofence_kind")
+}
+
+/// Paramétrage d'une règle d'alerte. Portée : globale (les deux champs nuls),
+/// par unité, ou par véhicule.
+model AlertRule {
+  id             String    @id @default(uuid()) @db.Uuid
+  type           AlertType
+  scopeUnitId    String?   @map("scope_unit_id") @db.Uuid
+  scopeUnit      Unit?     @relation(fields: [scopeUnitId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  scopeVehicleId String?   @map("scope_vehicle_id") @db.Uuid
+  scopeVehicle   Vehicle?  @relation(fields: [scopeVehicleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Paramètres propres au type : `{ minutes: 30 }`, `{ thresholdPct: 20 }`…
+  /// Validés par le schéma Zod de la règle avant écriture (ARCHITECTURE.md §5).
+  params Json
+
+  isEnabled Boolean  @default(true) @map("is_enabled")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([type, isEnabled])
+  @@map("alert_rules")
+}
+
+enum AlertType {
+  IMMOBILISATION
+  SORTIE_DE_ZONE
+  ENTREE_ZONE_INTERDITE
+  PERTE_COMM
+  BATTERIE_FAIBLE
+  EXCES_VITESSE
+  DEVIATION_ITINERAIRE
+
+  @@map("alert_type")
+}
+
+model Alert {
+  id          String      @id @default(uuid()) @db.Uuid
+  type        AlertType
+  vehicleId   String      @map("vehicle_id") @db.Uuid
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  severity    Severity
+  status      AlertStatus @default(ACTIVE)
+  triggeredAt DateTime    @map("triggered_at") @db.Timestamptz(6)
+
+  /// Position, zone concernée, valeur mesurée. Ce qui a permis de décider, figé
+  /// au moment du déclenchement : une alerte doit rester relisible même si la
+  /// zone est modifiée ensuite.
+  context Json
+
+  ackById    String?   @map("ack_by") @db.Uuid
+  ackBy      User?     @relation("AlertAck", fields: [ackById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  ackAt      DateTime? @map("ack_at") @db.Timestamptz(6)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolution String?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, triggeredAt])
+  /// Sert l'anti-rebond (TASKS.md 5.5), interrogé à chaque position :
+  /// « existe-t-il déjà une alerte de ce type active sur ce véhicule ? »
+  @@index([vehicleId, type, status])
+  @@map("alerts")
+}
+
+enum Severity {
+  BASSE
+  NORMALE
+  HAUTE
+  URGENTE
+
+  @@map("severity")
+}
+
+enum AlertStatus {
+  ACTIVE
+  ACQUITTEE
+  RESOLUE
+
+  @@map("alert_status")
+}
+
+// ---------------------------------------------------------------------------
+// Messagerie
+// ---------------------------------------------------------------------------
+
+/// Message tactique court. `deviceTime` fait foi pour l'ordre d'affichage : un
+/// message émis hors ligne est accepté en retard et se replace dans le fil
+/// (PRD.md §2 F4).
+model Message {
+  id        String      @id @default(uuid()) @db.Uuid
+  code      MessageCode
+  /// Requis seulement si `code = LIBRE`, 200 caractères maximum (PRD.md §2 F4).
+  /// La condition « LIBRE ⇒ corps non vide » est portée par le schéma Zod
+  /// partagé, la longueur est en plus contrainte ici.
+  body      String?     @db.VarChar(200)
+  direction Direction
+
+  vehicleId String?  @map("vehicle_id") @db.Uuid
+  vehicle   Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Terminal émetteur, pour le sens véhicule → PC. Nul pour un message du
+  /// poste de commandement, qui ne provient d'aucun terminal.
+  ///
+  /// Aucune relation déclarée vers `Device`, comme pour `Position` : le
+  /// rattachement au véhicule est dérivé en base par le trigger
+  /// `messages_resolve_vehicle`, à partir de l'affectation qui couvrait
+  /// `deviceTime`. Le service d'ingestion n'a ni le droit de lire les
+  /// affectations, ni celui de désigner un véhicule (SECURITY.md §2).
+  deviceId String? @map("device_id") @db.Uuid
+
+  senderUserId String? @map("sender_user_id") @db.Uuid
+  sender       User?   @relation("MessageSender", fields: [senderUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// Renseigné pour une diffusion à une unité entière ; nul pour un message
+  /// individuel.
+  targetUnitId String? @map("target_unit_id") @db.Uuid
+  targetUnit   Unit?   @relation("MessageTargetUnit", fields: [targetUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  deviceTime DateTime @map("device_time") @db.Timestamptz(6)
+  serverTime DateTime @default(now()) @map("server_time") @db.Timestamptz(6)
+
+  /// Position à l'envoi. Nulle pour les messages PC → véhicule, qui ne
+  /// proviennent d'aucun terminal.
+  geom Unsupported("geography(Point, 4326)")?
+
+  status    MessageStatus @default(ENVOYE)
+  readAt    DateTime?     @map("read_at") @db.Timestamptz(6)
+  handledAt DateTime?     @map("handled_at") @db.Timestamptz(6)
+
+  /// Idempotence de la messagerie, pendant de celle de l'ingestion des
+ /// positions : un terminal qui vide sa file locale après une
+  /// coupure rejoue les messages dont il n'a pas reçu l'accusé.
+  ///
+  /// Les valeurs nulles sont distinctes pour un index unique PostgreSQL : les
+  /// messages du poste de commandement, tous sans terminal, échappent
+  /// naturellement à cette contrainte — ce qui est voulu, deux ordres identiques
+  /// envoyés à la même seconde restent deux ordres.
+  @@unique([deviceId, deviceTime])
+  @@index([vehicleId, deviceTime])
+  @@index([status, deviceTime])
+  @@index([targetUnitId, deviceTime])
+  @@map("messages")
+}
+
+enum MessageCode {
+  RENFORT
+  MISSION_RECUE
+  OBSERVATION
+  CARBURANT
+  PANNE
+  MEDICAL
+  RAS
+  LIBRE
+
+  @@map("message_code")
+}
+
+enum Direction {
+  VEHICULE_VERS_PC
+  PC_VERS_VEHICULE
+
+  @@map("direction")
+}
+
+enum MessageStatus {
+  ENVOYE
+  RECU
+  LU
+  TRAITE
+
+  @@map("message_status")
+}
+
+// ---------------------------------------------------------------------------
+// Image opérationnelle partagée
+// ---------------------------------------------------------------------------
+
+/// Annotation libre tracée sur la carte, partagée à toute l'unité (PRD.md §2 F6).
+model Annotation {
+  id    String         @id @default(uuid()) @db.Uuid
+  kind  AnnotationKind
+  label String
+
+  /// `Geometry` et non `Point` : marqueur, ligne ou surface selon `kind`.
+  geom Unsupported("geography(Geometry, 4326)")
+
+  unitId   String @map("unit_id") @db.Uuid
+  unit     Unit   @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  authorId String @map("author_id") @db.Uuid
+  author   User   @relation("AnnotationAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([unitId, expiresAt])
+  @@index([geom], type: Gist)
+  @@map("annotations")
+}
+
+enum AnnotationKind {
+  MARKER
+  LINE
+  AREA
+
+  @@map("annotation_kind")
+}
+
+// ---------------------------------------------------------------------------
+// Journal d'audit et rebut d'ingestion
+// ---------------------------------------------------------------------------
+
+/// Journal append-only (SECURITY.md §6). Aucune route ne l'écrase ni ne le
+/// supprime, et le droit correspondant est retiré au niveau SQL.
+///
+/// `actorId` n'est volontairement pas une clé étrangère : le journal doit
+/// survivre à la disparition d'un compte, et une contrainte référentielle
+/// donnerait à la table des utilisateurs un droit de veto sur une trace
+/// d'audit. Même raison pour `targetType` / `targetId`, laissés libres.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String?  @map("actor_id") @db.Uuid
+  /// `LOGIN`, `LOGIN_FAILED`, `EXPORT_HISTORY`, `GEOFENCE_UPDATE`… La liste
+  /// minimale est fixée par SECURITY.md §6.
+  action     String
+  targetType String?  @map("target_type")
+  targetId   String?  @map("target_id")
+  metadata   Json?
+  /// Texte et non `inet` : une adresse inattendue ne doit jamais faire échouer
+  /// l'écriture d'une trace.
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_log")
+}
+
+/// Trame rejetée à l'ingestion. « Jamais silencieusement perdue » (PRD.md §2
+/// F1) : la charge brute et le motif sont conservés pour diagnostic.
+model DeadLetter {
+  id              BigInt   @id @default(autoincrement())
+  rawPayload      Json     @map("raw_payload")
+  reason          String
+  /// Préfixe de clé, jamais la clé : identifier le terminal fautif sans
+  /// recopier un secret dans une table de diagnostic.
+  deviceKeyPrefix String?  @map("device_key_prefix")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("dead_letter")
+}

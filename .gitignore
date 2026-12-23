@@ -1,0 +1,56 @@
+# Dépendances
+node_modules/
+.pnpm-store/
+
+# Build
+packages/db/src/generated/
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Environnement — aucun secret dans le dépôt (SECURITY.md §7)
+.env
+.env.*
+!.env.example
+
+# Clés de terminal produites par `pnpm db:seed`, régénérées à chaque exécution.
+devices.local.json
+
+# Tests
+coverage/
+test-results/
+playwright-report/
+
+# Données locales (Postgres vit dans le volume nommé `sentinel_pgdata`)
+*.mbtiles
+*.pmtiles
+*.osm.pbf
+
+# Archives de sauvegarde (chiffrées, mais une sauvegarde de production n'a
+# rien à faire dans le dépôt — TASKS.md 8.3).
+tools/backup/archives/
+
+# Certificats TLS (TASKS.md 8.6) — de démonstration ou fournis par
+# l'autorité de déploiement, jamais versionnés (SECURITY.md §7).
+docker/tls/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Éditeurs / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Next.js
+apps/web/.next/
+apps/web/next-env.d.ts
+
+# Archive du handoff de design : le dossier décompressé suffit au dépôt.
+"Système de suivi flotte (3).zip"

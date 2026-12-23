@@ -1,0 +1,83 @@
+# Proxy TLS du poste de commandement (TASKS.md 8.6, SECURITY.md §4 : « TLS
+# obligatoire partout »). Réseau `hq` uniquement — voir docker-compose.yml.
+#
+# Deux ports, pas un routage par chemin : `apps/web/next.config.ts` construit
+# déjà `NEXT_PUBLIC_API_URL` comme une origine distincte de celle du
+# frontend (CORS, CSP `connect-src`), exactement ce que ce découpage
+# reproduit une fois passé le TLS. Fusionner les deux derrière un seul port
+# aurait demandé de réécrire cette frontière plutôt que de simplement la
+# faire traverser le chiffrement.
+#
+# `.template` : l'image `nginx` officielle passe ce fichier par `envsubst`
+# au démarrage (`/etc/nginx/templates/`), ce qui permet aux ports d'être
+# configurables (`WEB_TLS_PORT`, `API_TLS_PORT`) sans reconstruire l'image.
+#
+# `resolver 127.0.0.11` + `proxy_pass` sur une variable, plutôt qu'un nom
+# nu : nginx ne résout un nom en dur qu'une fois, au démarrage — un
+# redéploiement de `web` ou `api` (nouvelle IP de conteneur, même nom DNS)
+# laisserait ce proxy servir du 502 jusqu'à son propre redémarrage manuel.
+# `127.0.0.11` est le DNS embarqué de Docker sur les réseaux définis par
+# l'utilisateur (`hq`), qui suit les conteneurs recréés.
+
+server {
+    listen ${WEB_TLS_PORT} ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate     /etc/nginx/tls/hq.crt;
+    ssl_certificate_key /etc/nginx/tls/hq.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # HSTS : une fois le premier certificat de confiance en place, le
+    # navigateur d'un poste ne doit plus jamais retomber en clair sur ce nom
+    # (SECURITY.md §4).
+    add_header Strict-Transport-Security "max-age=63072000" always;
+
+    resolver 127.0.0.11 valid=30s;
+    set $upstream_web web:3000;
+
+    location / {
+        proxy_pass http://$upstream_web;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+
+server {
+    listen ${API_TLS_PORT} ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate     /etc/nginx/tls/hq.crt;
+    ssl_certificate_key /etc/nginx/tls/hq.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # Pas de HSTS ici, à la différence du bloc `web` ci-dessus : `helmet`
+    # (apps/api/src/app.ts) le pose déjà sur chaque réponse de l'API, avec
+    # `includeSubDomains`. L'ajouter ici doublerait l'en-tête.
+
+    resolver 127.0.0.11 valid=30s;
+    set $upstream_api api:4000;
+
+    location / {
+        proxy_pass http://$upstream_api;
+        proxy_http_version 1.1;
+
+        # Socket.IO partage ce port avec le REST (ARCHITECTURE.md §4) : sans
+        # ces deux en-têtes, seule la poignée de main WebSocket échouerait,
+        # silencieusement repliée sur un long-polling qui masquerait la panne.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_set_header Host $host;
+        # Lu par l'API comme `req.ip` (SECURITY.md §4) : la clé du seau de
+        # limitation de débit. Un `X-Forwarded-For` déjà présent en amont de
+        # ce proxy n'est pas attendu ici — ce conteneur est le premier
+        # relais que la requête rencontre.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}

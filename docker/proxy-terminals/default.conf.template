@@ -1,0 +1,32 @@
+# Proxy TLS de l'ingestion (TASKS.md 8.6, SECURITY.md §4). Réseau
+# `terminals` uniquement — c'est la seule chose que ce réseau expose
+# (docker-compose.yml : « Seul `ingest` sera à cheval sur les deux »). Ce
+# proxy, lui, ne l'est pas : il n'a accès qu'à `ingest`, jamais à la base ni
+# à l'API.
+
+server {
+    listen ${INGEST_TLS_PORT} ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate     /etc/nginx/tls/terminals.crt;
+    ssl_certificate_key /etc/nginx/tls/terminals.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # Voir docker/proxy-hq/default.conf.template : un nom en dur ne se
+    # résout qu'au démarrage de nginx, un redéploiement d'`ingest` (nouvelle
+    # IP de conteneur) laisserait sinon ce proxy en 502 jusqu'à son propre
+    # redémarrage.
+    resolver 127.0.0.11 valid=30s;
+    set $upstream_ingest ingest:4001;
+
+    location / {
+        proxy_pass http://$upstream_ingest;
+        proxy_set_header Host $host;
+        # Clé du seau de limitation de débit par terminal
+        # (`devices/rate-limit.ts`, SECURITY.md §2) — même raison qu'en `hq`.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}

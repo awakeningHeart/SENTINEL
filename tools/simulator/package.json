@@ -1,0 +1,15 @@
+{
+  "name": "@sentinel/simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simulateur de flotte — génère un trafic de terminaux réaliste",
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file=../../.env src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sentinel/shared": "workspace:*",
+    "zod": "4.4.3"
+  }
+}

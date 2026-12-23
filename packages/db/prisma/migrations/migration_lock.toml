@@ -1,0 +1,2 @@
+# Ne pas modifier. Ce fichier fige le moteur de base de données ciblé.
+provider = "postgresql"

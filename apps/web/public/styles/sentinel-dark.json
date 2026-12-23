@@ -1,0 +1,522 @@
+{
+  "version": 8,
+  "name": "SENTINEL — camouflage",
+  "metadata": {
+    "sentinel:origine": "Aucune URL externe. Tuiles et glyphes viennent de /tiles, réacheminé vers le serveur local par apps/web/next.config.ts ; les sprites sont servis par le frontend lui-même depuis /styles. Voir tools/tiles/README.md.",
+    "sentinel:marques": "Les icônes de points d'intérêt sont des formes, pas des pictogrammes : croix = santé, losange = carburant, carré = administration, triangle = aérodrome et gare, cercle = le reste. Toute classe imprévue retombe sur le cercle plutôt que de disparaître.",
+    "sentinel:police": "Une seule famille est disponible hors ligne (Noto Sans Regular, extraite de l'image tileserver-gl). La hiérarchie des libellés passe donc par la taille, la couleur et le halo, jamais par la graisse."
+  },
+  "center": [2.11, 13.51],
+  "zoom": 11,
+  "bearing": 0,
+  "pitch": 0,
+  "glyphs": "/tiles/fonts/{fontstack}/{range}.pbf",
+  "sprite": "/styles/sprite",
+  "sources": {
+    "sentinel": {
+      "type": "vector",
+      "tiles": ["/tiles/data/sentinel/{z}/{x}/{y}.pbf"],
+      "minzoom": 0,
+      "maxzoom": 14,
+      "attribution": "© OpenMapTiles © contributeurs OpenStreetMap"
+    },
+    "relief": {
+      "type": "raster-dem",
+      "tiles": ["/tiles/data/relief/{z}/{x}/{y}.png"],
+      "encoding": "mapbox",
+      "tileSize": 256,
+      "minzoom": 9,
+      "maxzoom": 13,
+      "attribution": "Copernicus DEM GLO-30"
+    },
+    "courbes": {
+      "type": "vector",
+      "tiles": ["/tiles/data/courbes/{z}/{x}/{y}.pbf"],
+      "minzoom": 11,
+      "maxzoom": 14,
+      "attribution": "Copernicus DEM GLO-30"
+    }
+  },
+  "layers": [
+    {
+      "id": "fond",
+      "type": "background",
+      "paint": {
+        "background-color": "#1b1e10"
+      }
+    },
+    {
+      "id": "ombrage",
+      "type": "hillshade",
+      "source": "relief",
+      "paint": {
+        "hillshade-shadow-color": "#0e1008",
+        "hillshade-highlight-color": "#5c6338",
+        "hillshade-accent-color": "#12140b",
+        "hillshade-exaggeration": 0.85,
+        "hillshade-illumination-anchor": "map",
+        "hillshade-illumination-direction": 335
+      }
+    },
+    {
+      "id": "couverture-sable",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "landcover",
+      "filter": ["in", ["get", "class"], ["literal", ["sand", "rock"]]],
+      "paint": {
+        "fill-color": "#23271a",
+        "fill-opacity": 0.8
+      }
+    },
+    {
+      "id": "couverture-vegetation",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "landcover",
+      "filter": ["in", ["get", "class"], ["literal", ["wood", "grass", "farmland", "wetland"]]],
+      "paint": {
+        "fill-color": "#1e2413",
+        "fill-opacity": 0.7
+      }
+    },
+    {
+      "id": "zones-baties",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "landuse",
+      "minzoom": 8,
+      "filter": [
+        "in",
+        ["get", "class"],
+        ["literal", ["residential", "commercial", "industrial", "retail"]]
+      ],
+      "paint": {
+        "fill-color": "#23261a"
+      }
+    },
+    {
+      "id": "parcs",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "park",
+      "minzoom": 9,
+      "paint": {
+        "fill-color": "#1c2312",
+        "fill-opacity": 0.6
+      }
+    },
+    {
+      "id": "eau",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "water",
+      "filter": ["!=", ["get", "brunnel"], "tunnel"],
+      "paint": {
+        "fill-color": "#14281f"
+      }
+    },
+    {
+      "id": "cours-eau",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "waterway",
+      "minzoom": 8,
+      "filter": ["!=", ["get", "brunnel"], "tunnel"],
+      "paint": {
+        "line-color": "#2a4a3a",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 14, 2.5]
+      }
+    },
+    {
+      "id": "courbes",
+      "type": "line",
+      "source": "courbes",
+      "source-layer": "courbes",
+      "filter": ["==", ["get", "maitresse"], 0],
+      "minzoom": 12,
+      "paint": {
+        "line-color": "#5c6338",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.4, 15, 0.8],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 12, 0.22, 14, 0.4]
+      }
+    },
+    {
+      "id": "courbes-maitresses",
+      "type": "line",
+      "source": "courbes",
+      "source-layer": "courbes",
+      "filter": ["==", ["get", "maitresse"], 1],
+      "minzoom": 11,
+      "paint": {
+        "line-color": "#5c6338",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 15, 1.4],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.3, 14, 0.55]
+      }
+    },
+    {
+      "id": "courbes-altitude",
+      "type": "symbol",
+      "source": "courbes",
+      "source-layer": "courbes",
+      "filter": ["==", ["get", "maitresse"], 1],
+      "minzoom": 13,
+      "layout": {
+        "text-field": ["concat", ["to-string", ["get", "alt"]], " m"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "symbol-placement": "line",
+        "symbol-spacing": 320,
+        "text-max-angle": 25,
+        "text-padding": 6
+      },
+      "paint": {
+        "text-color": "#8d8a67",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "aerodromes-surface",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "aeroway",
+      "minzoom": 10,
+      "filter": ["in", ["get", "class"], ["literal", ["apron", "aerodrome"]]],
+      "paint": {
+        "fill-color": "#262a1b"
+      }
+    },
+    {
+      "id": "batiments",
+      "type": "fill",
+      "source": "sentinel",
+      "source-layer": "building",
+      "minzoom": 13,
+      "paint": {
+        "fill-color": "#2a2f1d",
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 15, 0.9]
+      }
+    },
+    {
+      "id": "routes-secondaires-lisere",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "transportation",
+      "minzoom": 10,
+      "filter": [
+        "in",
+        ["get", "class"],
+        ["literal", ["secondary", "tertiary", "minor", "service"]]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#12140b",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 16, 7]
+      }
+    },
+    {
+      "id": "routes-secondaires",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "transportation",
+      "minzoom": 10,
+      "filter": [
+        "in",
+        ["get", "class"],
+        ["literal", ["secondary", "tertiary", "minor", "service"]]
+      ],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#4a5230",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 16, 5]
+      }
+    },
+    {
+      "id": "pistes",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "transportation",
+      "minzoom": 12,
+      "filter": ["in", ["get", "class"], ["literal", ["track", "path"]]],
+      "paint": {
+        "line-color": "#3b4327",
+        "line-dasharray": [2, 2],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 16, 2]
+      }
+    },
+    {
+      "id": "routes-principales-lisere",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "transportation",
+      "minzoom": 5,
+      "filter": ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#12140b",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, 1.6, 10, 4, 16, 12]
+      }
+    },
+    {
+      "id": "routes-principales",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "transportation",
+      "minzoom": 5,
+      "filter": ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary"]]],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": [
+          "match",
+          ["get", "class"],
+          "motorway",
+          "#8a935e",
+          "trunk",
+          "#767f4e",
+          "#5f6740"
+        ],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.8, 10, 2.4, 16, 9]
+      }
+    },
+    {
+      "id": "aerodromes-pistes",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "aeroway",
+      "minzoom": 10,
+      "filter": ["in", ["get", "class"], ["literal", ["runway", "taxiway"]]],
+      "paint": {
+        "line-color": "#5a6338",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          ["match", ["get", "class"], "runway", 2, 0.8],
+          16,
+          ["match", ["get", "class"], "runway", 12, 4]
+        ]
+      }
+    },
+    {
+      "id": "frontieres-pays",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "boundary",
+      "filter": ["all", ["<=", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      "paint": {
+        "line-color": "#8f8a5f",
+        "line-dasharray": [4, 2],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.7, 10, 1.8]
+      }
+    },
+    {
+      "id": "frontieres-regions",
+      "type": "line",
+      "source": "sentinel",
+      "source-layer": "boundary",
+      "minzoom": 5,
+      "filter": ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]],
+      "paint": {
+        "line-color": "#5a5c3a",
+        "line-dasharray": [3, 3],
+        "line-width": 0.8
+      }
+    },
+    {
+      "id": "libelles-cours-eau",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "waterway",
+      "minzoom": 12,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-letter-spacing": 0.1
+      },
+      "paint": {
+        "text-color": "#6f9e8a",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "libelles-plans-eau",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "water_name",
+      "minzoom": 9,
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-max-width": 6
+      },
+      "paint": {
+        "text-color": "#6f9e8a",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "libelles-routes",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "transportation_name",
+      "minzoom": 12,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": ["coalesce", ["get", "name"], ["get", "ref"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-rotation-alignment": "map"
+      },
+      "paint": {
+        "text-color": "#a7a184",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.4
+      }
+    },
+    {
+      "id": "points-interet",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": ["<=", ["get", "rank"], 12],
+      "layout": {
+        "icon-image": [
+          "match",
+          ["get", "class"],
+          ["hospital", "pharmacy", "doctors", "clinic"],
+          "marque-croix",
+          ["fuel"],
+          "marque-losange",
+          ["police", "town_hall", "fire_station", "post", "government"],
+          "marque-carre",
+          ["aerodrome", "airport", "bus", "railway", "harbor"],
+          "marque-triangle",
+          "marque-cercle"
+        ],
+        "icon-size": 0.85,
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-anchor": "top",
+        "text-offset": [0, 0.8],
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#a7a184",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.4
+      }
+    },
+    {
+      "id": "libelles-aerodromes",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "aerodrome_label",
+      "minzoom": 10,
+      "layout": {
+        "icon-image": "marque-triangle",
+        "icon-size": 0.9,
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-anchor": "top",
+        "text-offset": [0, 0.9],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#c9bd8a",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.4
+      }
+    },
+    {
+      "id": "libelles-localites",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "place",
+      "minzoom": 8,
+      "filter": [
+        "in",
+        ["get", "class"],
+        ["literal", ["village", "hamlet", "suburb", "neighbourhood"]]
+      ],
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12],
+        "text-max-width": 8
+      },
+      "paint": {
+        "text-color": "#a7a184",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.4
+      }
+    },
+    {
+      "id": "libelles-villes",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "place",
+      "minzoom": 4,
+      "filter": ["in", ["get", "class"], ["literal", ["city", "town"]]],
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 10, 15, 14, 18],
+        "text-letter-spacing": 0.05,
+        "text-max-width": 8
+      },
+      "paint": {
+        "text-color": "#ece7d2",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.6
+      }
+    },
+    {
+      "id": "libelles-pays",
+      "type": "symbol",
+      "source": "sentinel",
+      "source-layer": "place",
+      "maxzoom": 8,
+      "filter": ["==", ["get", "class"], "country"],
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 6, 15],
+        "text-letter-spacing": 0.18,
+        "text-transform": "uppercase",
+        "text-max-width": 8
+      },
+      "paint": {
+        "text-color": "#8d8a67",
+        "text-halo-color": "#12140b",
+        "text-halo-width": 1.6
+      }
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+# Pile de production SENTINEL (TASKS.md 8.6).
+#
+# Complète `docker-compose.yml`, ne le remplace pas — `postgres` et
+# `tileserver` restent définis là, ce fichier n'ajoute que les trois
+# services applicatifs et les deux proxys TLS :
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Les migrations et le seed, eux, se lancent depuis l'hôte comme en
+# développement (`pnpm db:deploy`, `pnpm db:seed`) : `postgres` reste publié
+# sur la boucle locale pour ça (docker-compose.yml). Un conteneur de
+# migration dédié aurait dupliqué un outillage qui existe déjà et fonctionne.
+#
+# Segmentation réseau (SECURITY.md §4, reprise de docker-compose.yml) :
+#   - `hq`        : postgres, tileserver, api, web, et le proxy qui les sert.
+#   - `terminals` : seuls `ingest` et son propre proxy y vivent. Le second
+#     proxy (`proxy-terminals`) ne peut donc atteindre ni la base, ni l'API,
+#     ni le frontend — même si le conteneur `ingest` qu'il sert, lui, est à
+#     cheval sur les deux réseaux pour écrire en base.
+#
+# TLS : certificats sous `docker/tls/` (`tools/tls/generate-self-signed.sh`
+# pour évaluer ; un déploiement réel y dépose les siens — voir ce script).
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: sentinel-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      API_PORT: 4000
+      # Construite ici, jamais reprise telle quelle de `.env` : celle du
+      # fichier nomme `localhost`, correcte pour Prisma lancé depuis l'hôte
+      # (migrations, seed — `postgres` reste publié sur la boucle locale),
+      # mais fausse depuis un conteneur du réseau `hq`, où `localhost`
+      # désigne le conteneur lui-même. Seuls les identifiants sont repris.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis — voir .env.example}@postgres:5432/${POSTGRES_DB:-sentinel}?schema=public
+      # L'origine que l'API doit accepter en CORS est celle par laquelle le
+      # navigateur joint réellement le poste — le proxy TLS, jamais l'adresse
+      # interne `web:3000` (SECURITY.md §4 : « pas de miroir de l'Origin reçu »).
+      WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN est requis (ex. https://poste.exemple.local) — voir .env.example}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET est requis — voir .env.example}
+      AUTH_ACCESS_TTL_MINUTES: ${AUTH_ACCESS_TTL_MINUTES:-15}
+      AUTH_REFRESH_TTL_DAYS: ${AUTH_REFRESH_TTL_DAYS:-7}
+      AUTH_LOCKOUT_THRESHOLD: ${AUTH_LOCKOUT_THRESHOLD:-5}
+      AUTH_LOCKOUT_MINUTES: ${AUTH_LOCKOUT_MINUTES:-15}
+      AUTH_UNIT_SCOPE_TTL_SECONDS: ${AUTH_UNIT_SCOPE_TTL_SECONDS:-60}
+      API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN:-300}
+      API_RATE_LIMIT_BURST: ${API_RATE_LIMIT_BURST:-600}
+      AUTH_RATE_LIMIT_PER_MIN: ${AUTH_RATE_LIMIT_PER_MIN:-10}
+      AUTH_RATE_LIMIT_BURST: ${AUTH_RATE_LIMIT_BURST:-20}
+      POSITION_RETENTION_DAYS: ${POSITION_RETENTION_DAYS:-180}
+    # Aucun port publié : seul `proxy-hq`, sur le même réseau, y a accès.
+    networks:
+      - hq
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ingest:
+    build:
+      context: .
+      dockerfile: apps/ingest/Dockerfile
+    container_name: sentinel-ingest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      INGEST_PORT: 4001
+      # Voir le commentaire de `api` ci-dessus — même raison.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis — voir .env.example}@postgres:5432/${POSTGRES_DB:-sentinel}?schema=public
+      INGEST_RATE_LIMIT_PER_MIN: ${INGEST_RATE_LIMIT_PER_MIN:-60}
+      INGEST_RATE_LIMIT_BURST: ${INGEST_RATE_LIMIT_BURST:-600}
+    # `hq` pour joindre la base, `terminals` pour recevoir les trames — le
+    # seul service à cheval sur les deux réseaux (docker-compose.yml).
+    networks:
+      - hq
+      - terminals
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Valeurs de construction, pas d'exécution (voir apps/web/Dockerfile) :
+        # inlinées dans le paquet navigateur, elles ne peuvent plus changer
+        # une fois l'image bâtie.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL est requis (ex. https://poste.exemple.local:8443) — voir .env.example}
+        NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:?NEXT_PUBLIC_SOCKET_URL est requis — voir .env.example}
+    container_name: sentinel-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      # Repassées à l'exécution : `next.config.ts` les relit pour construire
+      # la CSP (`connect-src`) et la réécriture `/tiles` à chaque démarrage du
+      # serveur, indépendamment de ce qui a été inliné côté navigateur au
+      # moment du `build.args` ci-dessus.
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL}
+      TILES_UPSTREAM_URL: http://tileserver:8080
+    networks:
+      - hq
+    depends_on:
+      - api
+      - tileserver
+
+  # Poste de commandement : web + API, TLS (SECURITY.md §4).
+  proxy-hq:
+    image: nginx:1.27-alpine
+    container_name: sentinel-proxy-hq
+    restart: unless-stopped
+    environment:
+      WEB_TLS_PORT: ${WEB_TLS_PORT:-443}
+      API_TLS_PORT: ${API_TLS_PORT:-8443}
+    volumes:
+      - ./docker/proxy-hq/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./docker/tls:/etc/nginx/tls:ro
+    ports:
+      - '${WEB_TLS_PORT:-443}:${WEB_TLS_PORT:-443}'
+      - '${API_TLS_PORT:-8443}:${API_TLS_PORT:-8443}'
+    networks:
+      - hq
+    depends_on:
+      - web
+      - api
+
+  # Ingestion : seul service exposé au réseau des terminaux (SECURITY.md §4).
+  proxy-terminals:
+    image: nginx:1.27-alpine
+    container_name: sentinel-proxy-terminals
+    restart: unless-stopped
+    environment:
+      INGEST_TLS_PORT: ${INGEST_TLS_PORT:-8444}
+    volumes:
+      - ./docker/proxy-terminals/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./docker/tls:/etc/nginx/tls:ro
+    ports:
+      - '${INGEST_TLS_PORT:-8444}:${INGEST_TLS_PORT:-8444}'
+    networks:
+      - terminals
+    depends_on:
+      - ingest

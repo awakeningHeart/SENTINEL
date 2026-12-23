@@ -1,0 +1,6 @@
+# Données cartographiques : produites par build.sh et assets.sh, jamais
+# versionnées. Le .mbtiles pèse plusieurs mégaoctets à plusieurs gigaoctets,
+# les sources planétaires environ 1,5 Go, les glyphes 2,1 Mo de binaires.
+# Seul le sprite (2 Ko) est versionné, et il vit auprès du style.
+*
+!.gitignore

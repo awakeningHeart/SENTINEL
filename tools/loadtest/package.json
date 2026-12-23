@@ -1,0 +1,17 @@
+{
+  "name": "@sentinel/loadtest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Test de charge du flux temps réel — latence de diffusion mesurée",
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file=../../.env src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sentinel/db": "workspace:*",
+    "@sentinel/shared": "workspace:*",
+    "socket.io-client": "4.8.3",
+    "zod": "4.4.3"
+  }
+}

@@ -1,0 +1,15 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'tools/*'
+# Scripts d'installation autorisés. pnpm les bloque par défaut ; toute
+# autorisation est donc explicite et relisible en revue (SECURITY.md §7).
+# Prisma en a besoin pour récupérer ses moteurs de requête natifs.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  # esbuild : moteur de tsx, compile son binaire natif à l'installation.
+  esbuild: true
+  prisma: true
+  # sharp : optimisation d'images de Next.js, binaire natif.
+  sharp: true

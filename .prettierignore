@@ -1,0 +1,28 @@
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+pnpm-lock.yaml
+docker/data/
+# Données cartographiques : jusqu'à plusieurs gigaoctets de binaires.
+tools/tiles/data/
+*.mbtiles
+*.pmtiles
+*.osm.pbf
+
+# Généré par Prisma
+packages/db/prisma/migrations/
+
+# Généré par Next.js, à ne pas modifier
+apps/web/next-env.d.ts
+
+# Documents de spécification : source de vérité rédigée à la main, tableaux
+# alignés manuellement. Un formateur n'a rien à y réécrire.
+CONVENTIONS.md
+PRD.md
+ARCHITECTURE.md
+SECURITY.md
+PLANNING.md
+TASKS.md

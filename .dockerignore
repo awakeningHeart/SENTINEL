@@ -1,0 +1,39 @@
+# Contexte de build Docker (TASKS.md 8.6) — les trois Dockerfiles (web, api,
+# ingest) construisent depuis la racine du dépôt et ont besoin de voir tout
+# le workspace pnpm ; ce qui suit n'a jamais sa place dans une image.
+
+node_modules
+.pnpm-store
+**/node_modules
+
+.git
+
+.next
+apps/web/.next
+dist
+build
+**/*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+# Certificats TLS : jamais dans une couche d'image (SECURITY.md §7), et sans
+# rapport avec la construction des trois services applicatifs — seuls les
+# proxys nginx les montent, en volume (docker-compose.prod.yml).
+docker/tls
+
+coverage
+test-results
+playwright-report
+tools/e2e/test-results
+
+*.mbtiles
+*.pmtiles
+*.osm.pbf
+tools/tiles/data
+
+tools/backup/archives
+
+devices.local.json
+*.log

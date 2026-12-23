@@ -1,0 +1,26 @@
+{
+  "options": {
+    "paths": {
+      "root": "/data",
+      "fonts": "fonts",
+      "mbtiles": "."
+    },
+    "serveAllFonts": true,
+    "formatQuality": {},
+    "tileMargin": 0
+  },
+  "data": {
+    "sentinel": {
+      "mbtiles": "sentinel.mbtiles"
+    },
+    "relief": {
+      "mbtiles": "relief.mbtiles",
+      "tilejson": {
+        "encoding": "mapbox"
+      }
+    },
+    "courbes": {
+      "mbtiles": "courbes.mbtiles"
+    }
+  }
+}

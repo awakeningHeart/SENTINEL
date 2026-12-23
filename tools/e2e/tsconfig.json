@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["fixtures", "tests", "playwright.config.ts", "global-setup.ts"]
+}

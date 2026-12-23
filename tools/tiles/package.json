@@ -1,0 +1,10 @@
+{
+  "name": "@sentinel/tiles",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fond de carte hors-ligne — construction des tuiles, glyphes, sprites et style",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
